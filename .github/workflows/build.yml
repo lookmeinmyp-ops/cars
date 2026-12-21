@@ -1,0 +1,40 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      BASE: https://github.com/godotengine/godot/releases/download/4.8-stable
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Godot
+        run: |
+          wget -q $BASE/Godot_v4.8-stable_linux.x86_64.zip $BASE/Godot_v4.8-stable_export_templates.tpz
+          unzip -q Godot_v4.8-stable_linux.x86_64.zip
+          mv Godot_v4.8-stable_linux.x86_64 godot
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
+          unzip -q Godot_v4.8-stable_export_templates.tpz
+          mv templates ~/.local/share/godot/export_templates/4.8.stable
+          keytool -genkeypair -keystore ~/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.8.tres
+      - name: Check scripts
+        run: |
+          ./godot --headless --path . --import
+          ./godot --headless --path . res://core/game.tscn --quit-after 200 2>&1 | tee run.log
+          ! grep -E "SCRIPT ERROR|Parse Error" run.log
+      - name: Export APK
+        run: |
+          mkdir -p build
+          ./godot --headless --path . --export-debug Android build/fragment.apk
+          test -f build/fragment.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fragment-apk
+          path: build/fragment.apk
